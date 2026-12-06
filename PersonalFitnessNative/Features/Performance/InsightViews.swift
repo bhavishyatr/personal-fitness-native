@@ -3,6 +3,7 @@ import Charts
 
 struct InsightsHome: View {
     @Bindable var store: PerformanceStore
+    @Environment(\.dynamicTypeSize) private var dynamicType
     var body: some View {
         NavigationStack {
             if ProcessInfo.processInfo.arguments.contains("--snapshot-calendar") {
@@ -14,20 +15,32 @@ struct InsightsHome: View {
             } else if ProcessInfo.processInfo.arguments.contains("--snapshot-records") {
                 RecordDirectory(store: store)
             } else {
-                List {
-                    Section("Explore your history") {
-                        NavigationLink("Records & top performances") { RecordDirectory(store: store) }.accessibilityIdentifier("records-link")
-                        NavigationLink("Monthly recap") { MonthlyRecap(store: store) }.accessibilityIdentifier("recap-link")
-                        NavigationLink("Activity calendar") { ConsistencyCalendar(store: store) }.accessibilityIdentifier("calendar-link")
-                        NavigationLink("Data quality & exclusions") { DataQualityView(store: store) }.accessibilityIdentifier("quality-link")
+                FitnessCanvas {
+                    FitnessHero(title: "The bigger picture", subtitle: "Celebrate your recorded milestones and explore the evidence behind them.", icon: "sparkles", color: FitnessStyle.violet) {
+                        FitnessMetric(title: "Recorded highlight events", value: "\(events.count)", icon: "trophy.fill")
                     }
-                    Section("Personal highlights") {
+                    Text("Explore your history").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicType.isAccessibilitySize ? 260 : 148), spacing: 12)], spacing: 12) {
+                        NavigationLink { RecordDirectory(store: store) } label: {
+                            FitnessTile(title: "Records & top performances", subtitle: "Personal bests", icon: "trophy.fill", color: FitnessStyle.coral)
+                        }.buttonStyle(.plain).accessibilityIdentifier("records-link")
+                        NavigationLink { MonthlyRecap(store: store) } label: {
+                            FitnessTile(title: "Monthly recap", subtitle: "Your month in motion", icon: "chart.bar.xaxis", color: FitnessStyle.violet)
+                        }.buttonStyle(.plain).accessibilityIdentifier("recap-link")
+                        NavigationLink { ConsistencyCalendar(store: store) } label: {
+                            FitnessTile(title: "Activity calendar", subtitle: "Active days", icon: "calendar", color: FitnessStyle.teal)
+                        }.buttonStyle(.plain).accessibilityIdentifier("calendar-link")
+                        NavigationLink { DataQualityView(store: store) } label: {
+                            FitnessTile(title: "Data quality & exclusions", subtitle: "Manage your data", icon: "checkmark.shield", color: FitnessStyle.blue)
+                        }.buttonStyle(.plain).accessibilityIdentifier("quality-link")
+                    }
+                    FitnessPanel("Personal highlights") {
                         Text("Based on included workouts. Tap a highlight to inspect its evidence.").font(.caption).foregroundStyle(.secondary)
                         ForEach(Array(events.prefix(10)), id: \.key) { event in
                             NavigationLink { SeriesDetail(series: event.series) } label: {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text("\(event.series.kind.rawValue) · \(event.series.title)").font(.headline)
-                                    Text(event.entry.record.value).foregroundStyle(.tint)
+                                    Text(event.entry.record.value).font(.system(.title2, design: .rounded, weight: .bold)).foregroundStyle(.primary)
                                     Text("\(event.series.environment) · \(event.entry.record.session.date.formatted(date: .abbreviated, time: .omitted))").font(.caption)
                                     Text(event.baseline ? "First recorded benchmark" : "New recorded best").font(.caption).foregroundStyle(.secondary)
                                 }
@@ -36,7 +49,7 @@ struct InsightsHome: View {
                         if events.isEmpty { Text("No record highlights in accessible history yet.") }
                     }
                     HealthStatus(store: store)
-                }.navigationTitle("Insights")
+                }.navigationTitle("Insights").navigationBarTitleDisplayMode(.inline)
             }
         }.task { await store.refresh() }.refreshable { await store.refresh(force: true) }
     }

@@ -3,43 +3,54 @@ import Charts
 
 struct PerformanceHome: View {
     @Bindable var store: PerformanceStore
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: dynamicType.isAccessibilitySize ? 260 : 148), spacing: 12)] }
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    Text("Your performance").font(.largeTitle.bold())
-                    Text("Your recorded activity, personal bests, and changes over time.").foregroundStyle(.secondary)
-                    LabeledContent("Recorded sessions", value: "\(store.sessions.count)")
-                    LabeledContent("Active workout time", value: PerformanceMath.time(store.sessions.reduce(0) { $0 + $1.duration }))
-                    if ProcessInfo.processInfo.arguments.contains("--ui-snapshot") { Text("Preview · Sample data").font(.caption).foregroundStyle(.orange) }
+            FitnessCanvas {
+                FitnessHero(title: "Your performance", subtitle: "Every move tells a story. Explore your recorded activity and personal bests.", icon: "bolt.heart.fill", color: FitnessStyle.violet) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 10) { metrics }
+                        VStack(spacing: 10) { metrics }
+                    }
+                    if ProcessInfo.processInfo.arguments.contains("--ui-snapshot") { Text("Preview · Sample data").font(.caption) }
                 }
-                Section("Workout dashboards") {
+                Text("Workout dashboards").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(ActivityKind.allCases) { kind in
                         NavigationLink {
                             ActivityDashboard(store: store, kind: kind)
                         } label: {
-                            HStack {
-                                Label(kind.rawValue, systemImage: kind.icon)
-                                Spacer()
-                                Text("\(store.sessions.filter { $0.kind == kind }.count)").foregroundStyle(.secondary)
-                            }
-                        }
+                            FitnessTile(title: kind.rawValue, subtitle: "\(store.sessions.filter { $0.kind == kind }.count) sessions", icon: kind.icon, color: kind.fitnessColor)
+                        }.buttonStyle(.plain)
                     }
                 }
-                Section("Explore performance") {
-                    NavigationLink("Record progression & top 10") { RecordDirectory(store: store) }
-                    NavigationLink("Monthly recap") { MonthlyRecap(store: store) }
-                    NavigationLink("Activity calendar") { ConsistencyCalendar(store: store) }
+                Text("Explore performance").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                LazyVGrid(columns: columns, spacing: 12) {
+                    NavigationLink { RecordDirectory(store: store) } label: {
+                        FitnessTile(title: "Record progression & top 10", subtitle: "Your personal bests", icon: "trophy.fill", color: FitnessStyle.coral)
+                    }.buttonStyle(.plain)
+                    NavigationLink { MonthlyRecap(store: store) } label: {
+                        FitnessTile(title: "Monthly recap", subtitle: "See your month", icon: "chart.bar.xaxis", color: FitnessStyle.violet)
+                    }.buttonStyle(.plain)
+                    NavigationLink { ConsistencyCalendar(store: store) } label: {
+                        FitnessTile(title: "Activity calendar", subtitle: "Your active days", icon: "calendar", color: FitnessStyle.teal)
+                    }.buttonStyle(.plain)
                 }
-                Section("Recent activity") {
+                FitnessPanel("Recent activity") {
                     ForEach(Array(store.sessions.prefix(5))) { session in SessionLink(session: session) }
+                    if store.sessions.isEmpty { Text("No recorded activity yet.").foregroundStyle(.secondary) }
                 }
                 HealthStatus(store: store)
             }
-            .navigationTitle("Overview")
+            .navigationTitle("Overview").navigationBarTitleDisplayMode(.inline)
             .refreshable { await store.refresh(force: true) }
             .task { await store.refresh() }
         }
+    }
+    @ViewBuilder private var metrics: some View {
+        FitnessMetric(title: "Recorded sessions", value: "\(store.sessions.count)", icon: "figure.mixed.cardio")
+        FitnessMetric(title: "Active workout time", value: PerformanceMath.time(store.sessions.reduce(0) { $0 + $1.duration }), icon: "clock")
     }
 }
 
@@ -73,21 +84,22 @@ struct ActivityDashboard: View {
         }
     }
     var body: some View {
-        List {
-            Section {
+        FitnessCanvas {
+            FitnessHero(title: kind.rawValue, subtitle: "Recorded performance · \(period.rawValue)", icon: kind.icon, color: kind.fitnessColor) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 10) { metrics }
+                    VStack(spacing: 10) { metrics }
+                }
+            }
+            FitnessPanel("Filter activity") {
                 Picker("Period", selection: $period) { ForEach(PerformancePeriod.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
                 if period == .custom {
                     DatePicker("From", selection: $startDate, in: ...endDate, displayedComponents: .date)
                     DatePicker("Through", selection: $endDate, in: startDate...Date(), displayedComponents: .date)
                 }
                 Picker("Environment", selection: $environment) { ForEach(["All", "Outdoor", "Indoor", "Unspecified"], id: \.self) { Text($0).tag($0) } }
-                LabeledContent("Sessions", value: "\(sessions.count)")
-                LabeledContent("Total active time", value: PerformanceMath.time(sessions.reduce(0) { $0 + $1.duration }))
-                if kind.hasDistance {
-                    LabeledContent("Recorded distance", value: PerformanceMath.distance(sessions.compactMap(\.distance).reduce(0, +), kind: kind))
-                }
             }
-            Section("Performance highlights") {
+            FitnessPanel("Performance highlights") {
                 if let record = records.filter({ $0.previous != nil }).sorted(by: { $0.session.date > $1.session.date }).first {
                     NavigationLink { RecordDetail(record: record) } label: {
                         VStack(alignment: .leading, spacing: 6) {
@@ -99,48 +111,55 @@ struct ActivityDashboard: View {
                 }
                 Text(comparison).font(.subheadline)
             }
-            Section("Best recorded · \(period.rawValue)") {
+            FitnessPanel("Best recorded · \(period.rawValue)") {
                 ForEach(records, id: \.uniqueKey) { record in
                     NavigationLink { RecordDetail(record: record) } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(record.title).font(.headline)
-                            Text(record.value).font(.title2.bold()).foregroundStyle(.tint)
+                            Text(record.value).font(.title2.bold()).foregroundStyle(kind.fitnessColor)
                             Text("\(record.session.environment) · \(record.session.date.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(.secondary)
                         }.padding(.vertical, 4).accessibilityElement(children: .combine)
                     }
                 }
                 if records.isEmpty { Text("No records available for this selection.") }
             }
-            Section("Activity over time") {
+            FitnessPanel("Activity over time") {
                 Chart(weekly, id: \.date) { point in
-                    BarMark(x: .value("Week", point.date, unit: .weekOfYear), y: .value("Minutes", point.minutes))
+                    BarMark(x: .value("Week", point.date, unit: .weekOfYear), y: .value("Minutes", point.minutes)).foregroundStyle(LinearGradient(colors: [kind.fitnessColor, kind.fitnessColor.opacity(0.45)], startPoint: .top, endPoint: .bottom)).cornerRadius(5)
                 }.frame(height: 160).accessibilityLabel("Weekly workout minutes for \(kind.rawValue)")
                 Text("Recorded active minutes per week").font(.caption).foregroundStyle(.secondary)
                 if kind.hasDistance {
                     Chart(weekly, id: \.date) { point in
-                        BarMark(x: .value("Week", point.date, unit: .weekOfYear), y: .value("Distance", point.meters / distanceUnit))
+                        BarMark(x: .value("Week", point.date, unit: .weekOfYear), y: .value("Distance", point.meters / distanceUnit)).foregroundStyle(FitnessStyle.teal).cornerRadius(5)
                     }.frame(height: 140).accessibilityLabel("Weekly recorded distance")
                     Text("Recorded distance per week (\(distanceUnit == 1 ? "meters" : "miles"))").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Section("Record progression & rankings") {
+            FitnessPanel("Record progression & rankings") {
                 ForEach(store.recordSeries.filter { $0.kind == kind && (environment == "All" || $0.environment == environment) }) { series in
                     NavigationLink(series.title + " · " + series.environment) { SeriesDetail(series: series) }
                 }
                 Text("Progression and top 10 use all included recorded history; dashboard date filters apply to the summary above.").font(.caption).foregroundStyle(.secondary)
             }
-            Section("Data coverage") {
+            FitnessPanel("Data coverage") {
                 Text(coverage).font(.footnote).foregroundStyle(.secondary)
                 if kind == .running {
                     Text("\(sessions.filter { !$0.points.isEmpty }.count) of \(sessions.count) runs have usable detailed distance samples. Continuous efforts are estimated; whole-run records use active duration.").font(.footnote)
                 }
             }
-            Section("Session history") { ForEach(sessions) { SessionLink(session: $0) } }
+            FitnessPanel("Session history") { ForEach(sessions) { SessionLink(session: $0) } }
             HealthStatus(store: store)
         }
-        .navigationTitle(kind.rawValue)
+        .navigationTitle(kind.rawValue).navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.refresh(force: true) }
         .task { await store.refresh() }
+    }
+    @ViewBuilder private var metrics: some View {
+        FitnessMetric(title: "Sessions", value: "\(sessions.count)", icon: "figure.mixed.cardio")
+        FitnessMetric(title: "Total active time", value: PerformanceMath.time(sessions.reduce(0) { $0 + $1.duration }), icon: "clock")
+        if kind.hasDistance {
+            FitnessMetric(title: "Recorded distance", value: PerformanceMath.distance(sessions.compactMap(\.distance).reduce(0, +), kind: kind), icon: "location.fill")
+        }
     }
     private var comparison: String {
         let now = Date()
@@ -179,16 +198,27 @@ struct PerformanceHistory: View {
     }
     var body: some View {
         NavigationStack {
-            List {
+            FitnessCanvas {
+                FitnessHero(title: "Your activity story", subtitle: "Browse and compare your original recorded workouts.", icon: "clock.arrow.circlepath", color: FitnessStyle.teal) {
+                    FitnessMetric(title: "Matching sessions", value: "\(filtered.count)", icon: "calendar")
+                }
+                FitnessPanel("Find a workout") {
                 Picker("Workout type", selection: $kindFilter) {
                     Text("All").tag("All")
                     ForEach(ActivityKind.allCases) { Text($0.rawValue).tag($0.rawValue) }
                 }
-                NavigationLink("Compare two sessions") { SessionComparison(sessions: store.sessions) }
-                ForEach(filtered) { SessionLink(session: $0) }
+                }
+                NavigationLink { SessionComparison(sessions: store.sessions) } label: {
+                    FitnessTile(title: "Compare two sessions", subtitle: "Side-by-side performance", icon: "arrow.left.arrow.right", color: FitnessStyle.blue)
+                }.buttonStyle(.plain)
+                Text("Recorded sessions").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                ForEach(filtered) { session in
+                    FitnessPanel { SessionLink(session: session) }
+                }
+                if filtered.isEmpty { Text("No matching workouts.").foregroundStyle(.secondary) }
                 HealthStatus(store: store)
             }
-            .navigationTitle("History")
+            .navigationTitle("History").navigationBarTitleDisplayMode(.inline)
             .searchable(text: $search, prompt: "Workout type or source")
             .refreshable { await store.refresh(force: true) }
             .task { await store.refresh() }
@@ -200,11 +230,19 @@ struct SessionLink: View {
     let session: PerformanceSession
     var body: some View {
         NavigationLink { SessionDetail(session: session) } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Label(session.kind.rawValue, systemImage: session.kind.icon).font(.headline)
-                if store.isExcluded(session.id) { Text("Excluded from analytics").font(.caption).foregroundStyle(.orange) }
-                Text("\(session.date.formatted(date: .abbreviated, time: .shortened)) · \(PerformanceMath.time(session.duration))").font(.caption).foregroundStyle(.secondary)
-            }
+            HStack(spacing: 12) {
+                Image(systemName: session.kind.icon).font(.title3.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .background(session.kind.fitnessColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 14))
+                    .foregroundStyle(.primary).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(session.kind.rawValue).font(.headline).foregroundStyle(.primary)
+                    if store.isExcluded(session.id) { Text("Excluded from analytics").font(.caption).foregroundStyle(.orange) }
+                    Text("\(session.date.formatted(date: .abbreviated, time: .shortened)) · \(PerformanceMath.time(session.duration))").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+            }.padding(.vertical, 4).contentShape(Rectangle()).accessibilityElement(children: .combine)
         }
     }
 }
