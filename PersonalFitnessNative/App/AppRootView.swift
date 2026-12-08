@@ -23,7 +23,7 @@ struct AppRootView: View {
             NavigationStack { ActivityDashboard(store: store, kind: .strength) }.tabItem { Label("Strength", systemImage: "dumbbell.fill") }.tag(2)
             PerformanceHistory(store: store).tabItem { Label("History", systemImage: "clock") }.tag(3)
             InsightsHome(store: store).tabItem { Label("Insights", systemImage: "sparkles") }.tag(4)
-        }.environment(store)
+        }.environment(store).tint(FitnessStyle.accent)
         }
     }
 }
